@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -22,6 +24,7 @@ import {
   YomaMmqr,
   YomaMmqrConfig,
   type AyaPayMethod,
+  type CyberSourcePaymentData,
   type CyberSourceTransactionType,
   type PaymentCallback,
   type PaymentStatusResult,
@@ -136,6 +139,19 @@ interface Vectors {
       value: string;
       error: string | null;
     }[];
+  };
+  cyber_source_hosted_checkout: {
+    config: Record<string, string>;
+    data: CyberSourceVectorData;
+    action: string;
+    patterns: { transaction_uuid: string; signed_date_time: string };
+    cases: {
+      name: string;
+      data: Partial<CyberSourceVectorData>;
+      signed_field_names: string;
+      fields: [string, string | null][];
+    }[];
+    order_id_limits: { value: string; error: string | null }[];
   };
   aya_pay_tran_id: {
     cases: {
@@ -661,6 +677,46 @@ describe('parity vectors', () => {
       errorsOf(() => KbzPay.validate({ ...kbz, amount: 1000, timeToLiveMinutes: 0 }))
         .timeToLiveMinutes,
     ).toBe(messages.kbz_time_to_live_range);
+  });
+
+  it('signs the same CyberSource Hosted Checkout form as every other SDK', () => {
+    const vector = vectors.cyber_source_hosted_checkout;
+    const gateway = new CyberSource(camelKeys(vector.config) as never);
+
+    for (const testCase of vector.cases) {
+      const payment = gateway.hostedCheckout(cyberSourceData({ ...vector.data, ...testCase.data }));
+      const fields = payment.values();
+      const pairs = testCase.signed_field_names
+        .split(',')
+        .map((name) => `${name}=${fields[name] ?? ''}`);
+
+      expect(payment.action, testCase.name).toBe(vector.action);
+      expect(payment.orderId, testCase.name).toBe(vector.data.order_id);
+      expect(
+        payment.fields.map((field) => field.name),
+        testCase.name,
+      ).toEqual(testCase.fields.map(([name]) => name));
+      expect(fields.signed_field_names, testCase.name).toBe(testCase.signed_field_names);
+      expect(fields.transaction_uuid).toMatch(new RegExp(vector.patterns.transaction_uuid));
+      expect(fields.signed_date_time).toMatch(new RegExp(vector.patterns.signed_date_time));
+      expect(fields.signature, testCase.name).toBe(
+        createHmac('sha256', vector.config.secret_key as string)
+          .update(pairs.join(','))
+          .digest('base64'),
+      );
+      for (const [name, value] of testCase.fields) {
+        if (value !== null) {
+          expect(fields[name], `${testCase.name}: ${name}`).toBe(value);
+        }
+      }
+    }
+
+    for (const { value, error } of vector.order_id_limits) {
+      const data = cyberSourceData({ ...vector.data, order_id: value });
+      expect(errorsOf(() => CyberSource.validate(data))).toEqual(
+        error === null ? {} : { orderId: error },
+      );
+    }
   });
 
   it('applies per-payment Wave Pay overrides like every other SDK', async () => {
@@ -1293,6 +1349,32 @@ describe('parity vectors', () => {
     }
   });
 });
+
+/** A `cyber_source_hosted_checkout` vector's payment, in snake_case. */
+interface CyberSourceVectorData {
+  order_id: string;
+  amount: string;
+  callback_url: string;
+  currency: string;
+  transaction_type: string;
+  locale: string;
+  return_url?: string | null;
+  cancel_url?: string | null;
+}
+
+/** A vector's CyberSource payment as {@link CyberSourcePaymentData}. */
+function cyberSourceData(data: CyberSourceVectorData): CyberSourcePaymentData {
+  return {
+    orderId: data.order_id,
+    amount: Amount.parse(data.amount),
+    callbackUrl: data.callback_url,
+    currency: data.currency,
+    transactionType: data.transaction_type as CyberSourceTransactionType,
+    locale: data.locale,
+    returnUrl: data.return_url,
+    cancelUrl: data.cancel_url,
+  };
+}
 
 /** The shared config env with `variable` set to `value`. */
 function envWith(variable: string, value: string): Record<string, string> {

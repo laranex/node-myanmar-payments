@@ -59,7 +59,7 @@ const base: CyberSourcePaymentData = {
 
 describe('CyberSource', () => {
   it('signs the hosted checkout fields', () => {
-    const payment = gateway().initiate({
+    const payment = gateway().hostedCheckout({
       orderId: 'ORDER-1',
       amount: Amount.kyat(1000),
       callbackUrl: 'https://shop.test/cs/callback',
@@ -82,8 +82,8 @@ describe('CyberSource', () => {
       signed_date_time: '2026-10-08T09:30:00Z',
       override_custom_receipt_page: 'https://shop.test/done',
       override_backoffice_post_url: 'https://shop.test/cs/callback',
-      override_custom_cancel_page: '',
     });
+    expect(fields).not.toHaveProperty('override_custom_cancel_page');
     expect(fields.transaction_uuid).toMatch(/^[0-9a-f]{32}$/);
     expect(fields.signed_field_names?.split(',')).toEqual(
       payment.fields.map((field) => field.name).filter((name) => name !== 'signature'),
@@ -92,9 +92,20 @@ describe('CyberSource', () => {
     expect(payment.fields.at(-1)?.name).toBe('signature');
   });
 
+  it.each([undefined, null, ''])('leaves out return and cancel URLs that are %j', (url) => {
+    const payment = gateway().hostedCheckout({ ...base, returnUrl: url, cancelUrl: url });
+    const names = payment.fields.map((field) => field.name);
+    expect(names).not.toContain('override_custom_receipt_page');
+    expect(names).not.toContain('override_custom_cancel_page');
+    expect(payment.field('signed_field_names')).toBe(
+      'access_key,profile_id,transaction_uuid,signed_field_names,signed_date_time,locale,transaction_type,reference_number,amount,currency,override_backoffice_post_url',
+    );
+    expect(payment.field('signature')).toBe(signature(payment.values()));
+  });
+
   it('accepts decimal amounts, other currencies and locales, as the Secure Acceptance spec allows', () => {
     const fields = gateway()
-      .initiate({
+      .hostedCheckout({
         ...base,
         amount: Amount.parse('10.50'),
         currency: 'USD',
@@ -166,7 +177,7 @@ describe('CyberSource', () => {
   });
 
   it('rejects the signed checkout form posted back with an unsigned decision', () => {
-    const form = new URLSearchParams(gateway().initiate(base).values());
+    const form = new URLSearchParams(gateway().hostedCheckout(base).values());
     form.set('decision', 'ACCEPT');
     form.set('req_reference_number', 'ORDER-1');
     form.set('auth_amount', '1000');
@@ -376,7 +387,7 @@ describe('CyberSource', () => {
     ['missing currency', { currency: '' }, 'currency'],
     ['missing locale', { locale: undefined as never }, 'locale'],
     ['missing type', { transactionType: undefined as never }, 'transactionType'],
-    ['order id over 50', { orderId: 'A'.repeat(51) }, 'orderId'],
+    ['order id over 40', { orderId: 'A'.repeat(41) }, 'orderId'],
     ['unknown type', { transactionType: 'refund' as never }, 'transactionType'],
   ])('enforces the Secure Acceptance field rules: %s', (_name, change, field) => {
     const error = caught(() => CyberSource.validate({ ...base, ...change }));
@@ -436,7 +447,7 @@ describe('CyberSourceConfig', () => {
       profileId: 'p',
       baseUrl: 'https://cs.test',
     });
-    expect(CyberSource.fromEnv(env).initiate(base).action).toBe('https://cs.test/pay');
+    expect(CyberSource.fromEnv(env).hostedCheckout(base).action).toBe('https://cs.test/pay');
     const { CYBER_SOURCE_BASE_URL: _baseUrl, ...withoutBaseUrl } = env;
     expect(caught(() => CyberSourceConfig.fromEnv(withoutBaseUrl))).toMatchObject({
       gateway: 'cyber_source',

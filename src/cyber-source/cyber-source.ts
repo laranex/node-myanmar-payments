@@ -25,7 +25,7 @@ export interface CyberSourceConfigOptions {
 }
 
 /**
- * A CyberSource Secure Acceptance profile. Every setting is required; a missing one throws a
+ * A CyberSource Secure Acceptance Hosted Checkout profile. Every setting is required; a missing one throws a
  * `ConfigurationError`. `PRODUCTION_URL` names production's base URL.
  */
 export class CyberSourceConfig {
@@ -87,19 +87,22 @@ export const CyberSourceTransactionType = Object.freeze({
 const TRANSACTION_TYPES: readonly string[] = Object.values(CyberSourceTransactionType);
 
 /**
- * A Secure Acceptance card payment. CyberSource is multi-currency.
+ * A Secure Acceptance Hosted Checkout card payment. CyberSource is multi-currency.
  */
 export interface CyberSourcePaymentData {
-  /** Your order id (`reference_number`), at most 50 characters. Echoed back as `req_reference_number`. */
+  /**
+   * Your order id (`reference_number`), at most 40 characters (the Asia, Middle East, and Africa
+   * Gateway's limit). Echoed back as `req_reference_number`.
+   */
   orderId: string;
   /** The total in `currency`: 0 or more, any decimals, at most 15 characters, e.g. `Amount.parse('10.50')`. */
   amount: AmountInput;
   /** The URL CyberSource posts the result to (`override_backoffice_post_url`), at most 255 characters. */
   callbackUrl: string;
-  /** The receipt page (`override_custom_receipt_page`), at most 255 characters. */
-  returnUrl?: string | undefined;
-  /** The page shown on cancel (`override_custom_cancel_page`), at most 255 characters. */
-  cancelUrl?: string | undefined;
+  /** The receipt page (`override_custom_receipt_page`), at most 255 characters. Left out when unset. */
+  returnUrl?: string | null | undefined;
+  /** The page shown on cancel (`override_custom_cancel_page`), at most 255 characters. Left out when unset. */
+  cancelUrl?: string | null | undefined;
   /** An ISO 4217 code, e.g. `MMK`. */
   currency: string;
   /** What to do with the card, e.g. `sale`. */
@@ -124,6 +127,12 @@ const SIGNED_FIELDS = [
   'override_custom_cancel_page',
 ] as const;
 
+/** Optional override URLs, left out of the fields and `signed_field_names` when unset. */
+const OPTIONAL_FIELDS: readonly string[] = [
+  'override_custom_receipt_page',
+  'override_custom_cancel_page',
+];
+
 const STATUSES: Readonly<Record<string, PaymentStatus>> = {
   ACCEPT: 'successful',
   REVIEW: 'pending',
@@ -133,7 +142,7 @@ const STATUSES: Readonly<Record<string, PaymentStatus>> = {
 };
 
 /**
- * CyberSource Secure Acceptance hosted checkout for card payments: signs the form and verifies the
+ * CyberSource Secure Acceptance Hosted Checkout for card payments: signs the form and verifies the
  * result posts. Makes no network calls.
  */
 export class CyberSource {
@@ -153,7 +162,7 @@ export class CyberSource {
   static validate(data: CyberSourcePaymentData): void {
     new Validator()
       .required('orderId', data.orderId)
-      .max('orderId', data.orderId, 50)
+      .max('orderId', data.orderId, 40)
       .amount('amount', data.amount, {
         gateway: 'CyberSource',
         maxDecimals: null,
@@ -164,11 +173,11 @@ export class CyberSource {
       .url('callbackUrl', data.callbackUrl)
       .max('callbackUrl', data.callbackUrl, 255)
       .string('returnUrl', data.returnUrl)
-      .url('returnUrl', data.returnUrl)
-      .max('returnUrl', data.returnUrl, 255)
+      .url('returnUrl', data.returnUrl ?? undefined)
+      .max('returnUrl', data.returnUrl ?? undefined, 255)
       .string('cancelUrl', data.cancelUrl)
-      .url('cancelUrl', data.cancelUrl)
-      .max('cancelUrl', data.cancelUrl, 255)
+      .url('cancelUrl', data.cancelUrl ?? undefined)
+      .max('cancelUrl', data.cancelUrl ?? undefined, 255)
       .required('currency', data.currency)
       .pattern('currency', data.currency, /^[A-Z]{3}$/, 'a three letter ISO 4217 code')
       .required('transactionType', data.transactionType)
@@ -183,17 +192,23 @@ export class CyberSource {
   }
 
   /**
-   * Signs the payment fields. The customer's browser must POST the returned form to CyberSource;
+   * Starts a Secure Acceptance Hosted Checkout payment: signs the payment fields. No network call is
+   * made; the customer's browser must POST the returned form to CyberSource's `/pay` page, and
    * `toHtml()` renders a page that does it.
+   *
+   * `override_custom_receipt_page` (`returnUrl`) and `override_custom_cancel_page` (`cancelUrl`) are
+   * sent and signed only when set (not `undefined`, `null` or empty); unset ones are left out, so the
+   * Secure Acceptance profile's own pages apply. `override_backoffice_post_url` (`callbackUrl`) is
+   * always sent.
    */
-  initiate(data: CyberSourcePaymentData): FormPayment {
+  hostedCheckout(data: CyberSourcePaymentData): FormPayment {
     CyberSource.validate(data);
 
     const values: Record<(typeof SIGNED_FIELDS)[number], string> = {
       access_key: this.config.accessKey,
       profile_id: this.config.profileId,
       transaction_uuid: randomHex(),
-      signed_field_names: SIGNED_FIELDS.join(','),
+      signed_field_names: '',
       signed_date_time: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
       locale: data.locale,
       transaction_type: data.transactionType,
@@ -205,7 +220,12 @@ export class CyberSource {
       override_custom_cancel_page: data.cancelUrl ?? '',
     };
 
-    const fields: FormField[] = SIGNED_FIELDS.map((name) => ({ name, value: values[name] }));
+    const names = SIGNED_FIELDS.filter(
+      (name) => values[name] !== '' || !OPTIONAL_FIELDS.includes(name),
+    );
+    values.signed_field_names = names.join(',');
+
+    const fields: FormField[] = names.map((name) => ({ name, value: values[name] }));
     fields.push({ name: 'signature', value: this.sign(values) as string });
 
     return new FormPayment({

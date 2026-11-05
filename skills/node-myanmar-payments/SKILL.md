@@ -60,7 +60,7 @@ res.writeHead(302, { Location: payment.url }).end();
 ```
 
 - `RedirectPayment` (`url`) from `kbz.pwa(data)` and `wave.initiate(data)`. Wave's `orderId` and `merchantReferenceId` take only letters, digits, `_` and `-` (at most 100 characters); `callbackUrl`, `returnUrl` and `description` take at most 255. Wave fills `data.merchantReferenceId` when empty; store it. Pass `merchantName` or `timeToLiveSeconds` in Wave's payment data to override the configured `WAVE_PAY_MERCHANT_NAME` or `WAVE_PAY_TIME_TO_LIVE_IN_SECONDS` for that one payment (the merchant name setting stays required), and `additionalField3` to `additionalField5` (at most 50 characters each) for extra information Wave echoes in the callback.
-- `FormPayment` from `aya.initiate(data)` and `cyberSource.initiate(data)` (no network call): send `payment.toHtml()` as an auto-submitting page (`payment.toHtml(nonce)` adds a CSP nonce to its inline script), or render `action`, `fields` and `enctype` yourself.
+- `FormPayment` from `aya.initiate(data)` and `cyberSource.hostedCheckout(data)` (CyberSource Secure Acceptance Hosted Checkout; no network call): send `payment.toHtml()` as an auto-submitting page (`payment.toHtml(nonce)` adds a CSP nonce to its inline script), or render `action`, `fields` and `enctype` yourself. CyberSource's `orderId` takes at most 40 characters; an unset `returnUrl` or `cancelUrl` is left out of the form, so your Secure Acceptance profile's own pages apply.
 - `QrPayment` from `kbz.qr(data)` (encode `qrString`) and `yoma.initiate(data)` (`qrImageDataUri()`, `expiresAt`, `reference`). A Yoma QR lives `YomaMmqr.QR_LIFETIME_SECONDS` (120); renew it with `yoma.renewQr(orderId)`.
 - `AppPayment` from `kbz.app(data)`: `res.json(payment)` sends `orderId`, `orderInfo`, `sign` and `signType` to your mobile app.
 - `MiniAppPayment` from `miniApp.payment(data)` (no network call): `res.json(payment)` (or `payment.toJsonString()`, which keeps every digit of amounts above `Number.MAX_SAFE_INTEGER` on any Node.js version) sends your mini app page exactly Wave's object (`amount`, `miniAppID`, `merchantRefID`, `orderID`, `callBackUrl`, `hashValue`, `items`), which it passes unchanged to `WaveJsSDK.paymentModule.makePayment(payload)`.
@@ -81,7 +81,7 @@ res.json(payment); // the page calls WaveJsSDK.paymentModule.makePayment(payload
 
 AYA needs a channel: `await aya.services()` lists `AyaPayService` entries (`key`, `supports(method)`), then `aya.initiate({ orderId: 'ORDER123', amount: 1000, channel: 'kbz_pay', method: AyaPayMethod.Qr })`. AYA's `orderId`, `description` and `userRefs` must not contain `:`. Every network method takes `{ signal }` as its last argument.
 
-CyberSource has no payment defaults: pass `currency` (e.g. `'MMK'`), `transactionType` (e.g. `CyberSourceTransactionType.Sale`) and `locale` (e.g. `'en-us'`) on every `cyberSource.initiate(data)`.
+CyberSource has no payment defaults: pass `currency` (e.g. `'MMK'`), `transactionType` (e.g. `CyberSourceTransactionType.Sale`) and `locale` (e.g. `'en-us'`) on every `cyberSource.hostedCheckout(data)`.
 
 ### Handle the callback
 
