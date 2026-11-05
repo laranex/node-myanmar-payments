@@ -78,7 +78,7 @@ describe('WavePayMiniAppConfig', () => {
     const env = {
       WAVE_PAY_MINI_APP_CLIENT_ID: ' client ',
       WAVE_PAY_MINI_APP_CLIENT_SECRET: 'secret',
-      WAVE_PAY_MINI_APP_MINI_APP_ID: 'MINI456',
+      WAVE_PAY_MINI_APP_APP_ID: 'MINI456',
       WAVE_PAY_MINI_APP_SECRET_KEY: 'key',
       WAVE_PAY_MINI_APP_BASE_URL: 'https://preprodnewapi.wavemoney.io/',
       MYANMAR_PAYMENTS_HTTP_TIMEOUT: '10',

@@ -79,7 +79,7 @@ export class WavePayMiniAppConfig {
 
   /**
    * Reads `WAVE_PAY_MINI_APP_CLIENT_ID`, `WAVE_PAY_MINI_APP_CLIENT_SECRET`,
-   * `WAVE_PAY_MINI_APP_MINI_APP_ID`, `WAVE_PAY_MINI_APP_SECRET_KEY`, `WAVE_PAY_MINI_APP_BASE_URL`
+   * `WAVE_PAY_MINI_APP_APP_ID`, `WAVE_PAY_MINI_APP_SECRET_KEY`, `WAVE_PAY_MINI_APP_BASE_URL`
    * and `MYANMAR_PAYMENTS_HTTP_TIMEOUT`.
    */
   static fromEnv(env: EnvSource = defaultEnv()): WavePayMiniAppConfig {
@@ -98,7 +98,7 @@ export class WavePayMiniAppConfig {
     return envOptions<WavePayMiniAppConfigOptions>(env, {
       clientId: 'WAVE_PAY_MINI_APP_CLIENT_ID',
       clientSecret: 'WAVE_PAY_MINI_APP_CLIENT_SECRET',
-      miniAppId: 'WAVE_PAY_MINI_APP_MINI_APP_ID',
+      miniAppId: 'WAVE_PAY_MINI_APP_APP_ID',
       secretKey: 'WAVE_PAY_MINI_APP_SECRET_KEY',
       baseUrl: 'WAVE_PAY_MINI_APP_BASE_URL',
       timeoutSeconds: HTTP_TIMEOUT_VARIABLE,
