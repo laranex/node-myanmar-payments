@@ -129,8 +129,8 @@ export interface WavePayItem {
 }
 
 /**
- * A Wave Pay payment request. Wave only accepts whole kyat (MMK). Lengths are counted in UTF-8
- * bytes.
+ * A Wave Pay payment request. Wave only accepts whole kyat (MMK). Lengths are counted in
+ * characters (Unicode code points), not bytes.
  */
 export interface WavePayPaymentData {
   /**
@@ -209,6 +209,12 @@ const AMOUNT = /^\d+(\.\d+)?$/;
 const ID = /^[A-Za-z0-9_-]+$/;
 const ID_DESCRIPTION = 'letters, numbers, underscores and dashes';
 
+/**
+ * The hashed callback fields, in order. The spec's callback example spells the time to live
+ * `timeToLiveSeconds` while its field table and hash formula say `timeToLiveInSeconds`, so the
+ * hash takes `timeToLiveSeconds` when that key is present (even null) and `timeToLiveInSeconds`
+ * otherwise: one value either way.
+ */
 const CALLBACK_FIELDS = [
   'status',
   'timeToLiveSeconds',
@@ -408,7 +414,8 @@ export class WavePay {
   /**
    * Verifies Wave's callback. Only `PAYMENT_CONFIRMED` means the customer paid. `orderId` falls
    * back to `merchantReferenceId` when it is missing, null or empty, as a safeguard: earlier Wave
-   * documents marked `orderId` optional. A hashed field holding an object or array, a `hashValue`
+   * documents marked `orderId` optional. The time to live is hashed from `timeToLiveSeconds` when
+   * that key is present and from `timeToLiveInSeconds` otherwise. A hashed field holding an object or array, a `hashValue`
    * that is not a string and a wrong hash fail with "Wave Pay callback hash verification failed.".
    * A correctly hashed callback whose `amount` is not a non-negative decimal, which has neither id,
    * or whose `orderId` or `merchantReferenceId` holds anything but letters, digits, `_` and `-`
@@ -417,14 +424,13 @@ export class WavePay {
    */
   handleCallback(request: CallbackRequest): PaymentCallback {
     const payload = losslessBody(request);
-    const expected = this.hash(
-      CALLBACK_FIELDS.map((field) => scalarString(payload[field]) ?? 'null'),
-    );
+    const values = CALLBACK_FIELDS.map((field) => payload[callbackKey(payload, field)]);
+    const expected = this.hash(values.map((value) => scalarString(value) ?? 'null'));
     const hashValue = payload.hashValue;
 
     if (
       typeof hashValue !== 'string' ||
-      CALLBACK_FIELDS.some((field) => isNested(payload[field])) ||
+      values.some(isNested) ||
       !safeEqual(expected, hashValue.toLowerCase())
     ) {
       throw new SignatureVerificationError(
@@ -462,6 +468,13 @@ export class WavePay {
   private hash(parts: readonly string[]): string {
     return hmacSha256Hex(this.config.secretKey, parts.join(''));
   }
+}
+
+/** The key a callback field is read from: `timeToLiveSeconds` falls back to `timeToLiveInSeconds`. */
+function callbackKey(payload: LosslessObject, field: string): string {
+  return field === 'timeToLiveSeconds' && !Object.prototype.hasOwnProperty.call(payload, field)
+    ? 'timeToLiveInSeconds'
+    : field;
 }
 
 function isSet(value: unknown): boolean {

@@ -117,6 +117,39 @@ interface Vectors {
     valid: WaveLimit[];
     invalid: WaveLimit[];
   };
+  character_limits: {
+    data: {
+      yoma_mmqr: { order_id: string; amount: number; description: string };
+      aya_pay: { order_id: string; amount: number; channel: string; method: string };
+      cyber_source: {
+        order_id: string;
+        amount: string;
+        callback_url: string;
+        currency: string;
+        transaction_type: string;
+        locale: string;
+      };
+    };
+    cases: {
+      gateway: 'yoma_mmqr' | 'aya_pay' | 'cyber_source';
+      field: string;
+      value: string;
+      error: string | null;
+    }[];
+  };
+  aya_pay_tran_id: {
+    cases: {
+      name: string;
+      payload: string;
+      check_sum: string;
+      expected: {
+        valid: boolean;
+        status?: string;
+        gateway_status?: string;
+        gateway_reference?: string;
+      };
+    }[];
+  };
   url_validation: {
     field: string;
     message: string;
@@ -724,6 +757,53 @@ describe('parity vectors', () => {
     }
   });
 
+  it('counts characters, not bytes, for every length limit like every other SDK', () => {
+    const { data, cases } = vectors.character_limits;
+    const validators: Record<
+      (typeof cases)[number]['gateway'],
+      (field: string, value: string) => void
+    > = {
+      yoma_mmqr: (field, value) =>
+        YomaMmqr.validate({
+          orderId: data.yoma_mmqr.order_id,
+          amount: data.yoma_mmqr.amount,
+          description: data.yoma_mmqr.description,
+          [field]: value,
+        }),
+      aya_pay: (field, value) =>
+        AyaPay.validate({
+          orderId: data.aya_pay.order_id,
+          amount: data.aya_pay.amount,
+          channel: data.aya_pay.channel,
+          method: data.aya_pay.method as AyaPayMethod,
+          [field]: value,
+        }),
+      cyber_source: (field, value) =>
+        CyberSource.validate({
+          orderId: data.cyber_source.order_id,
+          amount: Amount.parse(data.cyber_source.amount),
+          callbackUrl: data.cyber_source.callback_url,
+          currency: data.cyber_source.currency,
+          transactionType: data.cyber_source.transaction_type as CyberSourceTransactionType,
+          locale: data.cyber_source.locale,
+          [field]: value,
+        }),
+    };
+    for (const testCase of cases) {
+      const label = `${testCase.gateway} ${testCase.field} = ${testCase.value}`;
+      const validate = (): void => validators[testCase.gateway](testCase.field, testCase.value);
+      if (testCase.error === null) {
+        expect(validate, label).not.toThrow();
+        continue;
+      }
+      const error = caught(validate);
+      expect(error, label).toBeInstanceOf(InvalidPaymentDataError);
+      expect((error as InvalidPaymentDataError).errors, label).toEqual({
+        [testCase.field]: testCase.error,
+      });
+    }
+  });
+
   it("takes KBZ Pay's time to live from the payment over the configuration like every other SDK", async () => {
     const { variable, cases } = vectors.kbz_pay_time_to_live;
     for (const testCase of cases) {
@@ -994,6 +1074,61 @@ describe('parity vectors', () => {
         })),
         testCase.name,
       ).toEqual(testCase.services);
+    }
+  });
+
+  it("requires AYA Pay's tranId only for a successful payment in callbacks, redirects and enquiries like every other SDK", async () => {
+    const gateway = (fake?: FakeFetch): AyaPay =>
+      new AyaPay(gatewayConfig.ayaPay({ appSecret: secrets.aya_pay_app_secret as string }), {
+        fetch: fake?.fetch,
+      });
+    for (const testCase of vectors.aya_pay_tran_id.cases) {
+      const signed = { payload: testCase.payload, checkSum: testCase.check_sum };
+      const paths: Record<string, () => Promise<PaymentCallback | PaymentStatusResult>> = {
+        callback: async () =>
+          gateway().handleCallback(
+            new CallbackRequest({
+              body: JSON.stringify(signed),
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          ),
+        redirect: async () => gateway().verifyRedirect(new CallbackRequest({ query: signed })),
+        'enquiry response': () =>
+          gateway(
+            new FakeFetch({
+              status: 200,
+              body: { status: '00', message: 'success', data: signed },
+            }),
+          ).status('ORDER_1'),
+      };
+      for (const [context, call] of Object.entries(paths)) {
+        const label = `${testCase.name} (${context})`;
+        if (!testCase.expected.valid) {
+          const error = await rejected(call());
+          expect(error, label).toBeInstanceOf(SignatureVerificationError);
+          expect((error as SignatureVerificationError).message, label).toBe(
+            `AYA Pay ${context} payload is malformed.`,
+          );
+          continue;
+        }
+        const result = await call();
+        expect(
+          [
+            result.orderId,
+            result.status,
+            result.gatewayStatus,
+            result.gatewayReference,
+            result.amount,
+          ],
+          label,
+        ).toEqual([
+          'ORDER_1',
+          testCase.expected.status,
+          testCase.expected.gateway_status,
+          testCase.expected.gateway_reference,
+          '1000',
+        ]);
+      }
     }
   });
 

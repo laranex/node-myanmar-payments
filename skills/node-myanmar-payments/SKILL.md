@@ -42,7 +42,7 @@ const kbz = payments.kbzPay(); // also wavePay(), wavePayMiniApp(), ayaPay(), yo
 
 ### Amounts
 
-Amounts are `Amount.kyat(1000)`, `Amount.parse('1000.50')` or a whole `number`/`bigint`; never a float such as `10.5`. Only KBZ Pay (up to 2 decimals) and CyberSource accept decimals; Wave Pay, Wave Pay Mini App, AYA and Yoma take whole kyat. Invalid data throws `InvalidPaymentDataError` with `errors` per field (a negative amount included: `The amount field must not be negative.`), before any request is sent. URLs must be valid absolute http or https URLs by PHP's `FILTER_VALIDATE_URL` rules (printable ASCII, an ASCII host name or bracketed IPv6, a port up to 65535). Compare a gateway's amount by value with `amount.equals(callback.amount)`.
+Amounts are `Amount.kyat(1000)`, `Amount.parse('1000.50')` or a whole `number`/`bigint`; never a float such as `10.5`. Only KBZ Pay (up to 2 decimals) and CyberSource accept decimals; Wave Pay, Wave Pay Mini App, AYA and Yoma take whole kyat. Invalid data throws `InvalidPaymentDataError` with `errors` per field (a negative amount included: `The amount field must not be negative.`), before any request is sent. Length limits count characters, not bytes, so Burmese text gets the full limit. URLs must be valid absolute http or https URLs by PHP's `FILTER_VALIDATE_URL` rules (printable ASCII, an ASCII host name or bracketed IPv6, a port up to 65535). Compare a gateway's amount by value with `amount.equals(callback.amount)`.
 
 ### Start a payment
 
@@ -107,7 +107,7 @@ try {
 - `fromNodeRequest` and `fromWebRequest` read at most 64 KiB (`MAX_CALLBACK_BODY_BYTES`; change it with `{ maxBodyBytes }`); a larger body throws a `PaymentError`.
 - Yoma signs only `orderNumber` and `status`, so its callback has no `amount`: match `orderNumber` to your stored order (its QR was generated for the stored amount) and, to confirm, call `yoma.status(reference)` with that order's QR reference (`refLabel`). The status result has no amount either, so trust your stored amount.
 - `SignatureVerificationError` covers both a bad signature (`... verification failed.`) and a signed callback with malformed values (`... is malformed.`); answer both with a 400.
-- Check AYA's browser return with `aya.verifyRedirect(request)`.
+- Check AYA's browser return with `aya.verifyRedirect(request)`. AYA sends `tranId` only for a successful payment, so `callback.gatewayReference` may be undefined for a failed or pending one.
 - Wave Pay Mini App callbacks carry neither the mini app id nor the callback URL, so pass the callback URL the payment was signed with: `miniApp.handleCallback(request, 'https://shop.test/payments/wave-pay-mini-app/callback')`. `successful` is `successful`, `processing` is `pending`, `failed` is `failed`; `merchantRefId` is in `callback.raw`. Wave expects an empty 200.
 - For production, store the verified callback, acknowledge immediately, then process it once in the background.
 

@@ -205,10 +205,12 @@ const PAYLOAD_FIELDS = [
 /** AYA's `dateTime` format, e.g. `2026-10-07 10:00:00`. */
 const DATE_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
-/** The fields a verified payload must carry, and the format of each. */
+/**
+ * The fields a verified payload must carry, and the format of each. `tranId` is required only for
+ * a successful payment (`statusCode` `00`).
+ */
 const REQUIRED_FORMATS: readonly (readonly [(typeof PAYLOAD_FIELDS)[number], RegExp])[] = [
   ['merchOrderId', /^[^:]+$/],
-  ['tranId', /^[^:]+$/],
   ['amount', /^\d+(\.\d+)?$/],
   ['currencyCode', new RegExp(`^${CURRENCY_MMK}$`)],
   ['statusCode', /^\d{2}$/],
@@ -241,7 +243,11 @@ export class AyaPay {
     new Validator()
       .required('orderId', data.orderId)
       .length('orderId', data.orderId, 6, 40)
-      .amount('amount', data.amount, { gateway: 'AYA Payment Gateway', maxDecimals: 0 })
+      .amount('amount', data.amount, {
+        gateway: 'AYA Payment Gateway',
+        maxDecimals: 0,
+        undocumentedDecimals: true,
+      })
       .required('channel', data.channel)
       .when(
         !METHODS.includes(data.method),
@@ -371,7 +377,7 @@ export class AyaPay {
       orderId: get(payload, 'merchOrderId'),
       status: resolveStatus(STATUSES, statusCode),
       gatewayStatus: statusCode,
-      gatewayReference: optional(payload, 'tranId'),
+      gatewayReference: tranId(payload),
       amount: optional(payload, 'amount'),
       raw: toPlainObject(payload),
     });
@@ -475,7 +481,7 @@ function toCallback(payload: LosslessObject): PaymentCallback {
     orderId: get(payload, 'merchOrderId'),
     status: resolveStatus(STATUSES, statusCode),
     gatewayStatus: statusCode,
-    gatewayReference: optional(payload, 'tranId'),
+    gatewayReference: tranId(payload),
     amount: optional(payload, 'amount'),
     raw: toPlainObject(payload),
   });
@@ -485,10 +491,12 @@ function toCallback(payload: LosslessObject): PaymentCallback {
  * The checksum joins the values with ":", so a value containing ":" could move a signed boundary
  * (e.g. read a failed status out of a genuine payload's time). Only `dateTime`, the last field, may
  * hold one, and only in AYA's own format. The fields a result is read from must be present and
- * strictly formatted.
+ * strictly formatted. `tranId` is required only for a successful payment (`statusCode` `00`); a
+ * failed, rejected or pending payload may leave it out.
  */
 function wellFormed(payload: LosslessObject): boolean {
   return (
+    (get(payload, 'statusCode') !== '00' || /^[^:]+$/.test(get(payload, 'tranId'))) &&
     PAYLOAD_FIELDS.every((field) => {
       const value = scalarString(payload[currencyKey(payload, field)]) ?? '';
       return field === 'dateTime' ? value === '' || DATE_TIME.test(value) : !value.includes(':');
@@ -498,6 +506,11 @@ function wellFormed(payload: LosslessObject): boolean {
       return value !== undefined && format.test(value);
     })
   );
+}
+
+/** AYA's transaction id, or `undefined` when the payload has none (an empty `tranId` included). */
+function tranId(payload: LosslessObject): string | undefined {
+  return optional(payload, 'tranId') || undefined;
 }
 
 /** The key the payload uses for `field`: AYA spells `currencyCode` as `currenyCode`. */

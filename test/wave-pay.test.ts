@@ -403,7 +403,7 @@ describe('WavePay', () => {
     ).not.toThrow();
   });
 
-  it('enforces the documented field limits in UTF-8 bytes', () => {
+  it('enforces the documented field limits in characters', () => {
     const errors = (change: Partial<WavePayPaymentData>): Readonly<Record<string, string>> =>
       (caught(() => WavePay.validate({ ...paymentData(), ...change })) as InvalidPaymentDataError)
         .errors;
@@ -417,9 +417,9 @@ describe('WavePay', () => {
         merchantReferenceId: 'r'.repeat(100),
         callbackUrl: url(255),
         returnUrl: url(255),
-        description: 'd'.repeat(255),
+        description: 'ဒ'.repeat(255),
         additionalField3: 'x'.repeat(50),
-        additionalField4: 'x'.repeat(50),
+        additionalField4: '😀'.repeat(50),
         additionalField5: 'x'.repeat(50),
       }),
     ).not.toThrow();
@@ -429,9 +429,9 @@ describe('WavePay', () => {
         merchantReferenceId: 'r'.repeat(101),
         callbackUrl: url(256),
         returnUrl: url(256),
-        description: 'ဒ'.repeat(86),
+        description: 'ဒ'.repeat(256),
         additionalField3: 'x'.repeat(51),
-        additionalField4: 'ဒ'.repeat(17),
+        additionalField4: '😀'.repeat(51),
         additionalField5: 'x'.repeat(51),
       }),
     ).toEqual({

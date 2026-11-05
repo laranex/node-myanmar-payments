@@ -1,5 +1,5 @@
 import { safeEqual, sha256Hex } from '../core/crypto.js';
-import { isNested, scalarString } from '../core/values.js';
+import { asciiTrim, isNested, scalarString } from '../core/values.js';
 
 /**
  * KBZ Pay's signature: every non-empty scalar field except `sign` and `sign_type`, sorted by key,
@@ -26,15 +26,17 @@ export class KbzPaySigner {
   }
 
   /**
-   * Whether `fields.sign` matches, compared in constant time. Nested values are never signed, so
-   * fields holding an object or array fail rather than being partly trusted.
+   * Whether `fields.sign` matches, compared case-insensitively in constant time. ASCII whitespace
+   * and NUL around the received `sign` are trimmed, like PHP `trim()` (KBZ's own examples show
+   * padded values). Nested values are never signed, so fields holding an object or array fail
+   * rather than being partly trusted.
    */
   verify(fields: Readonly<Record<string, unknown>>): boolean {
     const sign = fields.sign;
     return (
       typeof sign === 'string' &&
       !Object.values(fields).some(isNested) &&
-      safeEqual(this.sign(fields), sign.toUpperCase())
+      safeEqual(this.sign(fields), asciiTrim(sign).toUpperCase())
     );
   }
 }

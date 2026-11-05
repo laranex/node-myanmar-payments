@@ -139,7 +139,10 @@ describe('Validator', () => {
           .length('empty_skipped', '', 3, 10)
           .length('exact', 'abcd', 3, 3)
           .max('note', '0123456789x', 10)
-          .max('bytes', 'ကကက', 8)
+          .max('characters', 'ကကကကကကကက', 8)
+          .max('too_many', 'ကကကကကကကကက', 8)
+          .max('emoji', '😀'.repeat(8), 8)
+          .max('lone_surrogate', '\ud800'.repeat(9), 8)
           .pattern('digits', '12a', /^[0-9]+$/, 'digits')
           .pattern('digits_skipped', '', /^[0-9]+$/, 'digits')
           .between('expires', 61, 1, 60)
@@ -155,7 +158,8 @@ describe('Validator', () => {
       long: 'The long field must be between 3 and 10 characters.',
       exact: 'The exact field must be 3 characters.',
       note: 'The note field must not be greater than 10 characters.',
-      bytes: 'The bytes field must not be greater than 8 characters.',
+      too_many: 'The too_many field must not be greater than 8 characters.',
+      lone_surrogate: 'The lone_surrogate field must not be greater than 8 characters.',
       digits: 'The digits field may only contain digits.',
       expires: 'The expires field must be between 1 and 60.',
       fraction: 'The fraction field must be between 1 and 60.',

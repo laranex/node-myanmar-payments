@@ -12,6 +12,11 @@ export interface AmountRule {
   maxDecimals: number | null;
   /** Limits the amount's text length. */
   maxLength?: number;
+  /**
+   * Whole amounts only because the gateway's documentation shows no decimal amounts, rather than
+   * because it rules decimals out.
+   */
+  undocumentedDecimals?: boolean;
   /** Accepts an amount of 0. */
   allowZero?: boolean;
 }
@@ -73,13 +78,19 @@ export function isHttpUrl(value: string): boolean {
   return name !== '' && name.length <= 253 && name.split('.').every((label) => LABEL.test(label));
 }
 
-/** UTF-8 byte length, matching the byte limits in the gateway documentation. @internal */
-export function byteLength(value: string): number {
-  return Buffer.byteLength(value, 'utf8');
+/**
+ * The number of characters (Unicode code points) in `value`, the unit of every length limit: "မ"
+ * and "😀" are one character each, though "😀" is two UTF-16 code units. A lone surrogate counts as
+ * one character (UTF-8 encoding turns it into one U+FFFD). @internal
+ */
+export function characterLength(value: string): number {
+  return Array.from(value).length;
 }
 
 /**
- * Collects one error per field (the first one wins) and throws them together.
+ * Collects one error per field (the first one wins) and throws them together. Length limits count
+ * characters (Unicode code points), not UTF-8 bytes or UTF-16 code units, so a 255-character
+ * Burmese description fits a 255-character limit.
  *
  * @internal
  */
@@ -104,7 +115,7 @@ export class Validator {
 
   length(field: string, value: string | undefined, min: number, max: number): this {
     if (typeof value === 'string' && value !== '') {
-      const size = byteLength(value);
+      const size = characterLength(value);
       if (size < min || size > max) {
         this.fail(
           field,
@@ -118,7 +129,7 @@ export class Validator {
   }
 
   max(field: string, value: string | undefined, max: number): this {
-    if (typeof value === 'string' && byteLength(value) > max) {
+    if (typeof value === 'string' && characterLength(value) > max) {
       this.fail(field, `The ${field} field must not be greater than ${max} characters.`);
     }
     return this;
@@ -173,7 +184,9 @@ export class Validator {
     if (rule.maxDecimals === 0 && places > 0) {
       return this.fail(
         field,
-        `${rule.gateway} does not accept decimal amounts; the ${field} field must be a whole number.`,
+        rule.undocumentedDecimals === true
+          ? `${rule.gateway} documents no decimal amounts; the ${field} field must be a whole number.`
+          : `${rule.gateway} does not accept decimal amounts; the ${field} field must be a whole number.`,
       );
     }
     if (rule.maxDecimals !== null && rule.maxDecimals > 0 && places > rule.maxDecimals) {
